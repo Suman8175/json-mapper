@@ -1,60 +1,98 @@
 {
   "serviceA": {
-    "request": [
-      { "from": "name",      "to": "firstName" },
-      { "from": "phone",     "to": "contactNumber" },
-      { "from": "amount",    "to": "totalAmt" },
-      { "from": "city",      "to": "billing.cityName" },
-      { "from": "isActive",  "to": "status", "transform": "boolToYN" }
-    ],
-    "response": [
-      { "from": "respCode",  "to": "responseCode" },
-      { "from": "respMsg",   "to": "responseMessage" },
-      { "from": "refNo",     "to": "referenceNumber" },
-      { "from": "status",    "to": "isActive", "transform": "ynToBool" }
-    ]
+    "login": {
+      "request": [
+        { "from": "username", "to": "user" },
+        { "from": "password", "to": "pwd" },
+        { "from": "rememberMe", "to": "remember", "transform": "boolToYN" }
+      ],
+      "response": [
+        { "from": "token", "to": "authToken" },
+        { "from": "expiresIn", "to": "tokenExpiry" },
+        { "from": "isAdmin", "to": "isAdmin", "transform": "ynToBool" }
+      ]
+    },
+    "payment": {
+      "request": [
+        { "from": "name", "to": "firstName" },
+        { "from": "phone", "to": "contactNumber" },
+        { "from": "amount", "to": "totalAmt" },
+        { "from": "city", "to": "billing.cityName" },
+        { "from": "isActive", "to": "status", "transform": "boolToYN" }
+      ],
+      "response": [
+        { "from": "respCode", "to": "responseCode" },
+        { "from": "respMsg", "to": "responseMessage" },
+        { "from": "refNo", "to": "referenceNumber" },
+        { "from": "status", "to": "isActive", "transform": "ynToBool" }
+      ]
+    },
+    "refund": {
+      "request": [
+        { "from": "referenceNumber", "to": "ref" },
+        { "from": "amount", "to": "refundAmt" },
+        { "from": "reason", "to": "refundReason" }
+      ],
+      "response": [
+        { "from": "refundId", "to": "refundTransactionId" },
+        { "from": "statusCode", "to": "responseCode" }
+      ]
+    }
   },
 
   "serviceB": {
     "request": [
-      { "from": "name",   "to": "full_name" },
-      { "from": "phone",  "to": "mobile" },
+      { "from": "name", "to": "full_name" },
+      { "from": "phone", "to": "mobile" },
       { "from": "amount", "to": "price" },
-      { "from": "city",   "to": "city" }
+      { "from": "city", "to": "city" }
     ],
     "response": [
       { "from": "transaction_id", "to": "transactionId" },
-      { "from": "resp_message",   "to": "responseMessage" },
-      { "from": "resp_code",      "to": "responseCode" }
+      { "from": "resp_message", "to": "responseMessage" },
+      { "from": "resp_code", "to": "responseCode" }
     ]
   },
 
   "serviceC": {
     "request": [
-      { "from": "name",   "to": "fullname" },
-      { "from": "phone",  "to": "phoneNumber" },
+      { "from": "name", "to": "fullname" },
+      { "from": "phone", "to": "phoneNumber" },
       { "from": "amount", "to": "amount" },
-      { "from": "city",   "to": "address.city" }
+      { "from": "city", "to": "address.city" }
     ],
     "response": [
-      { "from": "statusCode",   "to": "responseCode" },
-      { "from": "message",      "to": "responseMessage" },
+      { "from": "statusCode", "to": "responseCode" },
+      { "from": "message", "to": "responseMessage" },
       { "from": "txnReference", "to": "transactionRef" }
-    ]
+    ],
+    "login": {
+      "request": [
+        { "from": "customerName", "to": "fullname" },
+        { "from": "mobileNumber", "to": "phoneNumber", "transform": "maskPhone" },
+        { "from": "amount", "to": "txnAmount" },
+        { "from": "city", "to": "location.city" }
+      ],
+      "response": [
+        { "from": "statusCode", "to": "responseCode" },
+        { "from": "statusMessage", "to": "responseMessage" },
+        { "from": "txnRef", "to": "transactionRef", "transform": "maskPhone" }
+      ]
+    }
   },
 
   "serviceD": {
     "request": [
-      { "from": "name",      "to": "user.profile.fullName" },
-      { "from": "phone",     "to": "user.contact.mobile" },
-      { "from": "city",      "to": "user.address.location.city" },
-      { "from": "isActive",  "to": "user.flags.active", "transform": "boolToYN" },
+      { "from": "name", "to": "user.profile.fullName" },
+      { "from": "phone", "to": "user.contact.mobile" },
+      { "from": "city", "to": "user.address.location.city" },
+      { "from": "isActive", "to": "user.flags.active", "transform": "boolToYN" },
       { "from": "createdAt", "to": "user.meta.createdTimestamp", "transform": "dateToUnix" }
     ],
     "response": [
-      { "from": "data.user.id",       "to": "userId" },
-      { "from": "data.user.ref",      "to": "transactionRef" },
-      { "from": "meta.resultCode",    "to": "responseCode" },
+      { "from": "data.user.id", "to": "userId" },
+      { "from": "data.user.ref", "to": "transactionRef" },
+      { "from": "meta.resultCode", "to": "responseCode" },
       { "from": "meta.resultMessage", "to": "responseMessage" }
     ]
   }

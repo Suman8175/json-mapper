@@ -24,22 +24,29 @@ import java.util.Map;
  *   payload-transformer:
  *     mapping-config-path: classpath:mappings/mapping-config.json
  *
- * Expected JSON structure — each service has "request" and "response" blocks:
+ * Supports TWO formats:
  *
+ * ── OLD FORMAT (single request/response per service) ──
  * {
  *   "serviceC": {
- *     "request": [
- *       { "from": "name",  "to": "fullname" },
- *       { "from": "city",  "to": "address.city" }
- *     ],
- *     "response": [
- *       { "from": "respCode", "to": "responseCode" },
- *       { "from": "txnRef",   "to": "transactionRef" }
- *     ]
+ *     "request": [{ "from": "name", "to": "fullname" }, ...],
+ *     "response": [{ "from": "respCode", "to": "responseCode" }, ...]
  *   }
  * }
  *
- * Both "request" and "response" are optional per service.
+ * ── NEW FORMAT (multiple operations per service) ──
+ * {
+ *   "serviceA": {
+ *     "login": {
+ *       "request": [{ "from": "username", "to": "user" }, ...],
+ *       "response": [{ "from": "token", "to": "authToken" }, ...]
+ *     },
+ *     "payment": {
+ *       "request": [{ "from": "amount", "to": "amt" }, ...],
+ *       "response": [{ "from": "txnId", "to": "transactionId" }, ...]
+ *     }
+ *   }
+ * }
  */
 @Slf4j
 @Component
@@ -85,6 +92,30 @@ public class MappingConfigLoader {
      */
     public List<FieldMapping> getResponseMappings(String serviceName) {
         return getServiceConfig(serviceName).getResponse();
+    }
+
+    /**
+     * Get REQUEST mappings for a specific operation within a service.
+     * Use when the service has multiple operations (login, payment, refund, etc.).
+     *
+     * @param serviceName  Key in mapping-config.json (e.g., "serviceA")
+     * @param operationName Operation name (e.g., "login", "payment")
+     * @return List of request field mappings for this operation
+     */
+    public List<FieldMapping> getOperationRequestMappings(String serviceName, String operationName) {
+        return getServiceConfig(serviceName).getOperationRequest(operationName);
+    }
+
+    /**
+     * Get RESPONSE mappings for a specific operation within a service.
+     * Use when the service has multiple operations (login, payment, refund, etc.).
+     *
+     * @param serviceName  Key in mapping-config.json (e.g., "serviceA")
+     * @param operationName Operation name (e.g., "login", "payment")
+     * @return List of response field mappings for this operation
+     */
+    public List<FieldMapping> getOperationResponseMappings(String serviceName, String operationName) {
+        return getServiceConfig(serviceName).getOperationResponse(operationName);
     }
 
     /**

@@ -18,35 +18,50 @@ import java.util.stream.Collectors;
  *
  * ── OUTBOUND (your object → their JSON) ──────────────────────────────────────
  *
+ *   // Single operation or default format:
  *   Map<String, Object> payload = transformer.transform(myOrder, "serviceC");
- *   restTemplate.postForEntity(url, payload, Void.class);
- *
- *   // For bulk / list endpoints:
- *   List<Map<String,Object>> payload = transformer.transformList(orders, "serviceC");
+ *   
+ *   // Multiple operations per service:
+ *   Map<String, Object> loginPayload = transformer.transform(credentials, "serviceA", "login");
+ *   Map<String, Object> paymentPayload = transformer.transform(order, "serviceA", "payment");
  *
  * ── INBOUND (their response → your DTO) ──────────────────────────────────────
  *
- *   // When response keys differ from your DTO fields:
- *   Map<String,Object> raw = restTemplate.postForObject(url, payload, Map.class);
+ *   // Single operation or default format:
  *   MyResponseDto dto = transformer.reverseTransform(raw, "serviceC", MyResponseDto.class);
+ *   
+ *   // Multiple operations per service:
+ *   LoginResponse login = transformer.reverseTransform(response, "serviceA", "login", LoginResponse.class);
  *
- *   // For list responses:
- *   List<Map<String,Object>> rawList = restTemplate.exchange(..., new ParameterizedTypeReference<>(){}).getBody();
- *   List<MyResponseDto> dtos = transformer.reverseTransformList(rawList, "serviceC", MyResponseDto.class);
+ * ── CUSTOM TRANSFORMS ────────────────────────────────────────────────────────
+ *
+ *   // Register custom transforms for your mapping:
+ *   transformer.getTransformRegistry().register("maskPhone",
+ *       value -> value.toString().replaceAll("\\d(?=\\d{4})", "*"));
+ *   
+ *   // Then use in mapping-config.json:
+ *   { "from": "phone", "to": "contactPhone", "transform": "maskPhone" }
  *
  * ── MAPPING CONFIG ────────────────────────────────────────────────────────────
  *
- *   mapping-config.json — no code changes needed when adding a new service:
+ *   mapping-config.json supports both formats:
  *
+ *   OLD FORMAT (single request/response):
  *   "serviceC": {
- *     "request": [
- *       { "from": "name",  "to": "fullname" },
- *       { "from": "city",  "to": "address.city" }
- *     ],
- *     "response": [
- *       { "from": "respCode", "to": "responseCode" },
- *       { "from": "txnRef",   "to": "transactionRef" }
- *     ]
+ *     "request": [{ "from": "name", "to": "fullname" }],
+ *     "response": [{ "from": "respCode", "to": "responseCode" }]
+ *   }
+ *
+ *   NEW FORMAT (multiple operations):
+ *   "serviceA": {
+ *     "login": {
+ *       "request": [{ "from": "username", "to": "user" }],
+ *       "response": [{ "from": "token", "to": "authToken" }]
+ *     },
+ *     "payment": {
+ *       "request": [{ "from": "amount", "to": "amt" }],
+ *       "response": [{ "from": "txnId", "to": "transactionId" }]
+ *     }
  *   }
  */
 @Slf4j
@@ -104,6 +119,55 @@ public class PayloadTransformer {
         if (sourceList == null || sourceList.isEmpty()) return List.of();
         return sourceList.stream()
                 .map(item -> transform(item, serviceName))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Transform a single domain object for a specific OPERATION within a service.
+     * Use when a service has multiple request formats (login, payment, refund, etc.).
+     *
+     * @param source       Any POJO, record, or Map representing your internal model
+     * @param serviceName  Key in mapping-config.json (e.g., "serviceA")
+     * @param operationName Operation name (e.g., "login", "payment")
+     * @return            Map structured as the external service expects for this operation
+     */
+    public Map<String, Object> transform(Object source, String serviceName, String operationName) {
+        Map<String, Object> sourceMap = toMap(source);
+        List<FieldMapping> mappings = configLoader.getOperationRequestMappings(serviceName, operationName);
+
+        if (mappings.isEmpty()) {
+            log.warn("PayloadTransformer: no REQUEST mappings for '{}' operation '{}' — returning raw source map",
+                    serviceName, operationName);
+            return sourceMap;
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (FieldMapping mapping : mappings) {
+            Object value = getNestedValue(sourceMap, mapping.getFrom());
+            if (value == null) {
+                log.debug("PayloadTransformer: field '{}' is null/missing in source", mapping.getFrom());
+                continue;
+            }
+            Object transformed = transformRegistry.applyTransform(mapping.getTransform(), value);
+            setNestedValue(result, mapping.getTo(), transformed);
+        }
+
+        log.debug("PayloadTransformer: [{}:{}] request → {} fields mapped", serviceName, operationName, mappings.size());
+        return result;
+    }
+
+    /**
+     * Transform a list of domain objects for a specific OPERATION within a service.
+     *
+     * @param sourceList   List of POJOs, records, or Maps
+     * @param serviceName  Key in mapping-config.json
+     * @param operationName Operation name (e.g., "login", "payment")
+     * @return            List of Maps, each structured for this operation
+     */
+    public List<Map<String, Object>> transformList(List<?> sourceList, String serviceName, String operationName) {
+        if (sourceList == null || sourceList.isEmpty()) return List.of();
+        return sourceList.stream()
+                .map(item -> transform(item, serviceName, operationName))
                 .collect(Collectors.toList());
     }
 
@@ -175,6 +239,61 @@ public class PayloadTransformer {
         if (serviceResponseList == null || serviceResponseList.isEmpty()) return List.of();
         return serviceResponseList.stream()
                 .map(item -> reverseTransform(item, serviceName, targetType))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Map an external service's response for a specific OPERATION back to your internal DTO.
+     * Use when a service has multiple response formats (login, payment, refund, etc.).
+     *
+     * @param serviceResponse Raw Map from the external service response
+     * @param serviceName     Key in mapping-config.json (e.g., "serviceA")
+     * @param operationName   Operation name (e.g., "login", "payment")
+     * @param targetType      Your DTO class to deserialize into
+     * @return                Populated instance of your DTO
+     */
+    public <T> T reverseTransform(Map<String, Object> serviceResponse, String serviceName,
+                                  String operationName, Class<T> targetType) {
+        List<FieldMapping> mappings = configLoader.getOperationResponseMappings(serviceName, operationName);
+
+        if (mappings.isEmpty()) {
+            log.debug("PayloadTransformer: no RESPONSE mappings for '{}' operation '{}' — mapping keys directly",
+                    serviceName, operationName);
+            return objectMapper.convertValue(serviceResponse, targetType);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (FieldMapping mapping : mappings) {
+            Object value = getNestedValue(serviceResponse, mapping.getFrom());
+            if (value == null) {
+                log.debug("PayloadTransformer: response field '{}' is null/missing", mapping.getFrom());
+                continue;
+            }
+            Object transformed = transformRegistry.applyTransform(mapping.getTransform(), value);
+            setNestedValue(result, mapping.getTo(), transformed);
+        }
+
+        log.debug("PayloadTransformer: [{}:{}] response → {} fields mapped to {}", 
+                serviceName, operationName, mappings.size(), targetType.getSimpleName());
+        return objectMapper.convertValue(result, targetType);
+    }
+
+    /**
+     * Map a list of external service responses for a specific OPERATION back to a list of your DTOs.
+     *
+     * @param serviceResponseList List of raw Maps from the external service
+     * @param serviceName         Key in mapping-config.json
+     * @param operationName       Operation name
+     * @param targetType          Your DTO class
+     * @return                    List of populated DTO instances
+     */
+    public <T> List<T> reverseTransformList(List<Map<String, Object>> serviceResponseList,
+                                             String serviceName,
+                                             String operationName,
+                                             Class<T> targetType) {
+        if (serviceResponseList == null || serviceResponseList.isEmpty()) return List.of();
+        return serviceResponseList.stream()
+                .map(item -> reverseTransform(item, serviceName, operationName, targetType))
                 .collect(Collectors.toList());
     }
 
