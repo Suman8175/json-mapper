@@ -1,0 +1,61 @@
+{
+  "serviceA": {
+    "request": [
+      { "from": "name",      "to": "firstName" },
+      { "from": "phone",     "to": "contactNumber" },
+      { "from": "amount",    "to": "totalAmt" },
+      { "from": "city",      "to": "billing.cityName" },
+      { "from": "isActive",  "to": "status", "transform": "boolToYN" }
+    ],
+    "response": [
+      { "from": "respCode",  "to": "responseCode" },
+      { "from": "respMsg",   "to": "responseMessage" },
+      { "from": "refNo",     "to": "referenceNumber" },
+      { "from": "status",    "to": "isActive", "transform": "ynToBool" }
+    ]
+  },
+
+  "serviceB": {
+    "request": [
+      { "from": "name",   "to": "full_name" },
+      { "from": "phone",  "to": "mobile" },
+      { "from": "amount", "to": "price" },
+      { "from": "city",   "to": "city" }
+    ],
+    "response": [
+      { "from": "transaction_id", "to": "transactionId" },
+      { "from": "resp_message",   "to": "responseMessage" },
+      { "from": "resp_code",      "to": "responseCode" }
+    ]
+  },
+
+  "serviceC": {
+    "request": [
+      { "from": "name",   "to": "fullname" },
+      { "from": "phone",  "to": "phoneNumber" },
+      { "from": "amount", "to": "amount" },
+      { "from": "city",   "to": "address.city" }
+    ],
+    "response": [
+      { "from": "statusCode",   "to": "responseCode" },
+      { "from": "message",      "to": "responseMessage" },
+      { "from": "txnReference", "to": "transactionRef" }
+    ]
+  },
+
+  "serviceD": {
+    "request": [
+      { "from": "name",      "to": "user.profile.fullName" },
+      { "from": "phone",     "to": "user.contact.mobile" },
+      { "from": "city",      "to": "user.address.location.city" },
+      { "from": "isActive",  "to": "user.flags.active", "transform": "boolToYN" },
+      { "from": "createdAt", "to": "user.meta.createdTimestamp", "transform": "dateToUnix" }
+    ],
+    "response": [
+      { "from": "data.user.id",       "to": "userId" },
+      { "from": "data.user.ref",      "to": "transactionRef" },
+      { "from": "meta.resultCode",    "to": "responseCode" },
+      { "from": "meta.resultMessage", "to": "responseMessage" }
+    ]
+  }
+}
