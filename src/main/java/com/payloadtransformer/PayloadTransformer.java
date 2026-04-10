@@ -322,17 +322,38 @@ public class PayloadTransformer {
 
     /**
      * Read a value from a nested map using dot-notation path.
+     * Supports both objects and arrays with numeric indices.
      *   getNestedValue(map, "address.city") → map["address"]["city"]
+     *   getNestedValue(map, "orders.0.id") → map["orders"][0]["id"]
+     *   getNestedValue(map, "items.0.tags.0") → map["items"][0]["tags"][0]
      */
     @SuppressWarnings("unchecked")
     Object getNestedValue(Map<String, Object> source, String path) {
         String[] keys = path.split("\\.");
         Object current = source;
         for (String key : keys) {
-            if (current instanceof Map<?, ?> map) {
-                current = ((Map<String, Object>) map).get(key);
-            } else {
+            if (current == null) {
                 return null;
+            }
+            
+            // Check if key is numeric (array index)
+            if (key.matches("\\d+")) {
+                int index = Integer.parseInt(key);
+                if (current instanceof List<?> list) {
+                    if (index < 0 || index >= list.size()) {
+                        return null;
+                    }
+                    current = list.get(index);
+                } else {
+                    return null;  // Not a list, can't access by index
+                }
+            } else {
+                // Key is a string (object property)
+                if (current instanceof Map<?, ?> map) {
+                    current = ((Map<String, Object>) map).get(key);
+                } else {
+                    return null;
+                }
             }
         }
         return current;
@@ -340,20 +361,71 @@ public class PayloadTransformer {
 
     /**
      * Write a value into a nested map using dot-notation path.
-     * Creates intermediate maps as needed.
+     * Creates intermediate maps and lists as needed.
+     * Numeric keys create arrays, string keys create objects.
      *   setNestedValue(result, "billing.address.city", "Pokhara")
      *   → result = { "billing": { "address": { "city": "Pokhara" } } }
+     *   
+     *   setNestedValue(result, "phoneNumber.0.ph", 9815158715)
+     *   → result = { "phoneNumber": [ { "ph": 9815158715 } ] }
      */
     @SuppressWarnings("unchecked")
     void setNestedValue(Map<String, Object> target, String path, Object value) {
         String[] keys = path.split("\\.");
-        Map<String, Object> current = target;
+        Object current = target;
+        
+        // Navigate/create all intermediate paths
         for (int i = 0; i < keys.length - 1; i++) {
-            current = (Map<String, Object>) current.computeIfAbsent(
-                keys[i], k -> new LinkedHashMap<>()
-            );
+            String key = keys[i];
+            boolean isNumeric = key.matches("\\d+");
+            
+            if (isNumeric) {
+                // Current must be a List
+                int index = Integer.parseInt(key);
+                List<Object> list = (List<Object>) current;
+                
+                // Expand list if needed
+                while (list.size() <= index) {
+                    list.add(null);
+                }
+                
+                // Look ahead to decide what to create
+                String nextKey = keys[i + 1];
+                boolean nextIsNumeric = nextKey.matches("\\d+");
+                
+                if (list.get(index) == null) {
+                    list.set(index, nextIsNumeric ? new java.util.ArrayList<>() : new LinkedHashMap<>());
+                }
+                current = list.get(index);
+            } else {
+                // Current must be a Map
+                Map<String, Object> map = (Map<String, Object>) current;
+                
+                // Look ahead to decide what to create
+                String nextKey = keys[i + 1];
+                boolean nextIsNumeric = nextKey.matches("\\d+");
+                
+                current = map.computeIfAbsent(key, k -> 
+                    nextIsNumeric ? new java.util.ArrayList<>() : new LinkedHashMap<>()
+                );
+            }
         }
-        current.put(keys[keys.length - 1], value);
+        
+        // Set the final value
+        String lastKey = keys[keys.length - 1];
+        boolean lastIsNumeric = lastKey.matches("\\d+");
+        
+        if (lastIsNumeric) {
+            List<Object> list = (List<Object>) current;
+            int index = Integer.parseInt(lastKey);
+            while (list.size() <= index) {
+                list.add(null);
+            }
+            list.set(index, value);
+        } else {
+            Map<String, Object> map = (Map<String, Object>) current;
+            map.put(lastKey, value);
+        }
     }
 
     /**
